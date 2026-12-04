@@ -25,6 +25,10 @@ const TYPES = {
   bike: { label: 'Motorcycle', icon: 'bike' },
   scooter: { label: 'Scooter', icon: 'bike' },
   truck: { label: 'Truck / SUV', icon: 'truck' },
+  tractor: { label: 'Tractor', icon: 'tractor' },
+  atv: { label: 'ATV / UTV', icon: 'compass' },
+  boat: { label: 'Boat / Jetski', icon: 'anchor' },
+  other: { label: 'Other', icon: 'wrench' },
 };
 
 const FUELS = {
@@ -63,6 +67,22 @@ const PRESETS = {
     ['Engine oil & filter', 10000, 12], ['Tyre rotation', 10000, 6], ['Cabin air filter', 15000, 12],
     ['Engine air filter', 30000, 24], ['Brake pads & fluid', 40000, 24], ['Coolant', 40000, 48],
     ['Spark plugs', 60000, 48], ['Wiper blades', 0, 12],
+  ],
+  tractor: [
+    ['Engine oil & filter', 0, 12], ['Hydraulic fluid & filter', 0, 24], ['Fuel filter', 0, 12],
+    ['Air filter', 0, 12], ['Grease points', 0, 6], ['Coolant', 0, 24], ['Battery check', 0, 12],
+  ],
+  atv: [
+    ['Engine oil & filter', 1500, 12], ['Air filter clean', 1000, 6], ['Drive belt / chain check', 1500, 12],
+    ['Differential & gear oil', 3000, 24], ['Tyre pressure & tread', 500, 3], ['Spark plugs', 5000, 24],
+  ],
+  boat: [
+    ['Engine oil & filter', 0, 12], ['Lower unit / gear oil', 0, 12], ['Impeller & water pump', 0, 24],
+    ['Fuel filter / water separator', 0, 12], ['Spark plugs', 0, 24], ['Winterize / seasonal service', 0, 12],
+  ],
+  other: [
+    ['Engine oil & filter', 5000, 12], ['Air filter', 10000, 12], ['Battery check', 0, 12],
+    ['General inspection', 0, 12],
   ],
 };
 
@@ -229,7 +249,8 @@ function normalizeData(raw) {
 }
 
 function presetsFor(type, fuel, unit) {
-  const list = PRESETS[type === 'bike' || type === 'scooter' ? 'bike' : fuel === 'electric' ? 'electric' : 'car'];
+  const key = fuel === 'electric' ? 'electric' : (type === 'bike' || type === 'scooter') ? 'bike' : PRESETS[type] ? type : 'car';
+  const list = PRESETS[key];
   const conv = (km) => (unit === 'mi' ? Math.round((km * 0.621371) / 100) * 100 : km);
   return list.map(([name, km, months]) => ({ id: uid(), name, distance: conv(km), months, lastDistance: 0, lastDate: '' }));
 }

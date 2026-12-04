@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7 — 2026-12-04
+
+- Added new vehicle types: **Tractor**, **ATV / UTV**, **Boat / Jetski**, and **Other**, each with tailored maintenance schedule presets.
+
 ## 1.0.6 — 2026-12-04
 
 - Quick filter box on the Log tab to search entries by task, notes, date, category, or vehicle name without losing focus while typing.

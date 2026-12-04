@@ -362,3 +362,15 @@ test('settings search definitions read and write the plugin data', async () => {
   await tab.setControlValue('currency', 'USD');
   assert.equal(saved().currency, 'USD');
 });
+
+test('additional vehicle types (tractor, atv, boat, other) normalize and get tailored presets', () => {
+  for (const type of ['tractor', 'atv', 'boat', 'other']) {
+    const v = T.normalizeVehicle({ name: `My ${type}`, type });
+    assert.equal(v.type, type);
+    const presets = T.presetsFor(type, 'petrol', 'km');
+    assert.ok(presets.length >= 4, `${type} has presets`);
+  }
+  assert.ok(T.presetsFor('tractor', 'diesel', 'km').some((p) => /hydraulic/i.test(p.name)));
+  assert.ok(T.presetsFor('boat', 'petrol', 'km').some((p) => /impeller/i.test(p.name)));
+  assert.ok(T.presetsFor('atv', 'petrol', 'km').some((p) => /differential/i.test(p.name)));
+});

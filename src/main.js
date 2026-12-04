@@ -307,8 +307,19 @@ function dueItems(vehicles, today, data) {
 const needsAttention = (vehicles, today, data) => dueItems(vehicles, today, data).filter((i) => i.st.status !== 'ok');
 
 function vehicleStatus(v, today, data) {
-  const first = dueItems([v], today, data)[0];
-  return first ? first.st.status : 'ok';
+  let worst = 'ok';
+  const odo = odometerOf(v);
+  for (const iv of v.intervals) {
+    const s = intervalStatus(iv, odo, today, data).status;
+    if (RANK[s] < RANK[worst]) worst = s;
+    if (worst === 'overdue') return worst;
+  }
+  for (const d of v.documents) {
+    const s = documentStatus(d, today, data).status;
+    if (RANK[s] < RANK[worst]) worst = s;
+    if (worst === 'overdue') return worst;
+  }
+  return worst;
 }
 
 function efficiencyUnit(v, data) {
@@ -389,8 +400,19 @@ function statsOf(v, data) {
   const serviceSpend = v.services.reduce((n, s) => n + s.cost, 0);
   const energySpend = v.fills.reduce((n, f) => n + f.cost, 0);
   const otherSpend = v.expenses.reduce((n, x) => n + x.cost, 0);
-  const readings = [...v.services, ...v.fills, ...v.expenses].map((e) => e.odometer).filter((o) => o > 0);
-  const covered = readings.length > 1 ? Math.max(...readings) - Math.min(...readings) : 0;
+  let minOdo = Infinity;
+  let maxOdo = -Infinity;
+  let count = 0;
+  for (const list of [v.services, v.fills, v.expenses]) {
+    for (const e of list) {
+      if (e.odometer > 0) {
+        if (e.odometer < minOdo) minOdo = e.odometer;
+        if (e.odometer > maxOdo) maxOdo = e.odometer;
+        count++;
+      }
+    }
+  }
+  const covered = count > 1 ? maxOdo - minOdo : 0;
   const spend = serviceSpend + energySpend + otherSpend;
   return {
     spend,
@@ -402,21 +424,25 @@ function statsOf(v, data) {
   };
 }
 
+function forEachEntry(vehicles, fn) {
+  for (const vehicle of vehicles) {
+    for (const entry of vehicle.services) fn(vehicle, 'services', entry);
+    for (const entry of vehicle.fills) fn(vehicle, 'fills', entry);
+    for (const entry of vehicle.expenses) fn(vehicle, 'expenses', entry);
+  }
+}
+
 /** Every log entry, tagged with its vehicle and kind, newest first */
 function entriesOf(vehicles) {
   const list = [];
-  vehicles.forEach((v) => {
-    v.services.forEach((e) => list.push({ vehicle: v, kind: 'services', entry: e }));
-    v.fills.forEach((e) => list.push({ vehicle: v, kind: 'fills', entry: e }));
-    v.expenses.forEach((e) => list.push({ vehicle: v, kind: 'expenses', entry: e }));
-  });
+  forEachEntry(vehicles, (vehicle, kind, entry) => list.push({ vehicle, kind, entry }));
   return list.sort((a, b) => (b.entry.date || '').localeCompare(a.entry.date || '') || b.entry.odometer - a.entry.odometer);
 }
 
 /** Spend within [from, to] (ISO, inclusive); from '' means all time, including undated entries */
 function spendBy(vehicles, from, to) {
   const out = { total: 0, byVehicle: {}, byKind: { service: 0, fuel: 0, charging: 0 } };
-  entriesOf(vehicles).forEach(({ vehicle, kind, entry }) => {
+  forEachEntry(vehicles, (vehicle, kind, entry) => {
     if (from && (!entry.date || entry.date < from || entry.date > to)) return;
     // Expenses are keyed by their category (insurance, toll…)
     const key = kind === 'services' ? 'service' : kind === 'expenses' ? entry.category : isEV(vehicle) ? 'charging' : 'fuel';
@@ -436,7 +462,7 @@ function monthlySpend(vehicles, n, today) {
     months.push({ key: isoOf(d).slice(0, 7), label: d.toLocaleDateString(undefined, { month: 'short' }), amount: 0 });
   }
   const byKey = Object.fromEntries(months.map((m) => [m.key, m]));
-  entriesOf(vehicles).forEach(({ entry }) => {
+  forEachEntry(vehicles, (_vehicle, _kind, entry) => {
     const m = byKey[(entry.date || '').slice(0, 7)];
     if (m) m.amount += entry.cost;
   });
@@ -1114,6 +1140,7 @@ class GarageView extends ItemView {
     this.tab = 'garage';     // 'garage' | 'log' | 'spend' | 'settings'
     this.vehicleId = null;   // null = all vehicles
     this.logFilter = 'all';  // 'all' | 'services' | 'fills' | 'expenses'
+    this.logQuery = '';
     this.logLimit = LOG_PAGE;
     this.period = 'year';    // 'month' | 'year' | 'all'
   }
@@ -1205,6 +1232,7 @@ class GarageView extends ItemView {
       p.createSpan({ text: label });
       p.addEventListener('click', () => {
         this.vehicleId = id;
+        this.logLimit = LOG_PAGE;
         this.render();
       });
     };
@@ -1403,7 +1431,6 @@ class GarageView extends ItemView {
 
   // ── Log: every service and fill, editable ──
   renderLog(parent) {
-    const { data } = this;
     const vehicles = this.scope();
     const all = entriesOf(vehicles);
     const counts = { all: all.length, services: 0, fills: 0, expenses: 0 };
@@ -1434,8 +1461,46 @@ class GarageView extends ItemView {
       });
     }
 
-    const list = all.filter((x) => this.logFilter === 'all' || x.kind === this.logFilter);
+    const body = sec.createDiv();
+    if (all.length) {
+      const search = head.createEl('input', {
+        cls: 'vm-log-search',
+        type: 'search',
+        value: this.logQuery,
+        attr: { placeholder: 'Filter log…', 'aria-label': 'Filter log entries' },
+      });
+      search.addEventListener('input', () => {
+        this.logQuery = search.value;
+        this.logLimit = LOG_PAGE;
+        this.renderLogRows(body, all, vehicles);
+      });
+    }
+    this.renderLogRows(body, all, vehicles);
+  }
+
+  renderLogRows(sec, all, vehicles) {
+    sec.empty();
+    const { data } = this;
+    const q = this.logQuery.trim().toLowerCase();
+    const matchesQuery = ({ vehicle, kind, entry }) => {
+      if (!q) return true;
+      const hay = [
+        entry.task,
+        entry.notes,
+        entry.date,
+        kind === 'expenses' ? EXPENSES[entry.category] : '',
+        kind === 'services' ? (entry.where === 'diy' ? 'diy' : 'workshop') : '',
+        vehicles.length > 1 ? vehicle.name : '',
+      ];
+      return hay.some((s) => s && s.toLowerCase().includes(q));
+    };
+
+    const list = all.filter((x) => (this.logFilter === 'all' || x.kind === this.logFilter) && matchesQuery(x));
     if (!list.length) {
+      if (q || (all.length && this.logFilter !== 'all')) {
+        sec.createDiv({ cls: 'vm-no-match', text: 'No matching entries.' });
+        return;
+      }
       const v = vehicles[0];
       this.emptyLine(sec, 'Nothing logged yet.', vehicles.length === 1 ? 'Log a service' : 'Pick a vehicle to log', () => {
         if (vehicles.length === 1) this.plugin.openEntryModal(v, 'services');
@@ -1482,7 +1547,7 @@ class GarageView extends ItemView {
     if (list.length > this.logLimit) {
       this.emptyLine(sec, `Showing ${this.logLimit} of ${list.length}.`, 'Show more', () => {
         this.logLimit += LOG_PAGE;
-        this.render();
+        this.renderLogRows(sec, all, vehicles);
       });
     }
   }
@@ -2045,6 +2110,7 @@ class GaragePlugin extends Plugin {
     if (state && leaf.view instanceof GarageView) {
       leaf.view.tab = 'garage';
       leaf.view.vehicleId = state.vehicleId || null;
+      leaf.view.logLimit = LOG_PAGE;
       leaf.view.render();
     }
   }

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node esbuild.config.mjs production",
+    "postbuild": "test -d .obsidian/plugins/garage && cp main.js styles.css manifest.json .obsidian/plugins/garage/ || true",
     "dev": "node esbuild.config.mjs",
     "lint": "eslint .",
     "test": "npm run build && node --test test.cjs",

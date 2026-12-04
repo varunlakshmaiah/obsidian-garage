@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.6 — 2026-12-04
+
+- Quick filter box on the Log tab to search entries by task, notes, date, category, or vehicle name without losing focus while typing.
+- Faster Spend and Garage views: spend totals and vehicle status pills no longer sort all log entries or intervals unnecessarily.
+- Switching vehicles or opening a vehicle from a card resets log pagination to the first 100 entries.
+
 ## 1.0.5 — 2026-11-14
 
 - CSV import keeps repeated rows within one file, such as two tolls of the same amount on the same day. Importing the same file twice still adds nothing the second time.
